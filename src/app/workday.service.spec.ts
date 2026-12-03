@@ -283,5 +283,12 @@ it('recupera rientro, altra pausa e uscita senza modificare oggi', async () => {
   expect(store.days()[0].stamps.map(stamp => stamp.kind)).toEqual(['entry', 'pause', 'entry', 'pause', 'entry', 'finish']);
   expect(store.days()[0].mealVoucher).toBe(true);
   expect(await store.stamp('entry', at(20), 540, date)).toBe(false);
-  expect(await store.stamp('entry', at(9), 540, '2025-01-01')).toBe(false);
+  const previous = '2025-01-01';
+  const previousEntry = new Date(`${previous}T09:00`).getTime();
+  expect(await store.stamp('entry', previousEntry, 360, previous)).toBe(true);
+  const restored = createStore();
+  await vi.waitFor(() => expect(restored.ready()).toBe(true));
+  expect(restored.days().find(day => day.date === previous)).toMatchObject({
+    target: 360, stamps: [{ kind: 'entry', time: previousEntry }],
+  });
 });

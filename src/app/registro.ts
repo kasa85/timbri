@@ -1,23 +1,29 @@
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { IonContent, IonCard, IonCardContent, IonIcon, IonSegment, IonSegmentButton, IonLabel, IonSelect, IonSelectOption, IonButton } from '@ionic/angular';
+import { IonContent, IonCard, IonCardContent, IonIcon, IonSegment, IonSegmentButton, IonLabel, IonSelect, IonSelectOption, IonButton, IonModal } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { checkmarkCircle, closeCircle, removeCircleOutline, chevronForwardOutline, timeOutline } from 'ionicons/icons';
+import { checkmarkCircle, closeCircle, removeCircleOutline, chevronForwardOutline, timeOutline, addOutline, closeOutline } from 'ionicons/icons';
 import { StampSheet } from './stamp-sheet';
+import { WorkSettingsService } from './work-settings.service';
 import { WorkdayService } from './workday.service';
 import { dayKey, StampKind, Workday } from './workday';
 import { registerDuration, registerRows, RegisterView } from './registro-data';
 
 @Component({
   selector: 'app-registro',
-  imports: [DatePipe, IonContent, IonCard, IonCardContent, IonIcon, IonSegment, IonSegmentButton, IonLabel, IonSelect, IonSelectOption, IonButton, StampSheet],
+  imports: [DatePipe, IonContent, IonCard, IonCardContent, IonIcon, IonSegment, IonSegmentButton, IonLabel, IonSelect, IonSelectOption, IonButton, IonModal, StampSheet],
   template: `<ion-content><main class="page register-page" aria-label="Registro presenze">
     <h1>Registro presenze</h1>
-    <ion-segment class="register-segment" aria-label="Vista del registro" [value]="view()" (ionChange)="selectView($event.detail.value)">
-      <ion-segment-button value="day"><ion-label>Giorno</ion-label></ion-segment-button>
-      <ion-segment-button value="week"><ion-label>Settimana</ion-label></ion-segment-button>
-      <ion-segment-button value="month"><ion-label>Mese</ion-label></ion-segment-button>
-    </ion-segment>
+    <div class="register-toolbar">
+      <ion-segment class="register-segment" aria-label="Vista del registro" [value]="view()" (ionChange)="selectView($event.detail.value)">
+        <ion-segment-button value="day"><ion-label>Giorno</ion-label></ion-segment-button>
+        <ion-segment-button value="week"><ion-label>Settimana</ion-label></ion-segment-button>
+        <ion-segment-button value="month"><ion-label>Mese</ion-label></ion-segment-button>
+      </ion-segment>
+      <ion-button class="register-add-stamp" shape="round" fill="outline" aria-label="Recupera timbratura" aria-haspopup="dialog" [disabled]="!store.ready()" (click)="addingStamp.set(true)">
+        <ion-icon slot="icon-only" name="add-outline" aria-hidden="true" />
+      </ion-button>
+    </div>
     <ion-card class="register-card"><ion-card-content>
       <header class="register-heading">
         <ion-select justify="end" aria-label="Periodo del registro" interface="popover" [disabled]="!periods().length" placeholder="Nessun periodo" [value]="selectedPeriod()" (ionChange)="selectPeriod($event.detail.value)">
@@ -65,11 +71,44 @@ import { registerDuration, registerRows, RegisterView } from './registro-data';
       }
     </ion-card-content></ion-card>
   </main></ion-content>
-  <app-stamp-sheet #stampSheet />`,
+  <ion-modal #recoveryDialog class="personal-sheet register-stamp-dialog" aria-labelledby="register-stamp-title" [isOpen]="addingStamp()" [initialBreakpoint]="1" [breakpoints]="[0, 1]" [handle]="true" (didDismiss)="addingStamp.set(false)">
+    <ng-template>
+      <ion-content [forceOverscroll]="false">
+        <section class="personal-panel">
+          <header class="personal-heading">
+            <h2 id="register-stamp-title">Recupera timbratura</h2>
+            <ion-button fill="clear" shape="round" aria-label="Chiudi" (click)="recoveryDialog.dismiss()"><ion-icon slot="icon-only" name="close-outline" /></ion-button>
+          </header>
+          <div class="register-stamp-date">
+            <label for="register-stamp-date">Giorno da recuperare</label>
+            <input id="register-stamp-date" type="date" [max]="lastPastDate()" [value]="stampDate()" (input)="stampDate.set($any($event.target).value)" />
+          </div>
+          @if (stampDay()?.stamps?.at(-1)?.kind === 'finish') {
+            <p role="status">La giornata è già conclusa.</p>
+          }
+          <ion-button expand="block" [disabled]="!canAddStamp() || store.saving()" (click)="openPastStamp(recoveryDialog, stampSheet)">Scegli orario</ion-button>
+        </section>
+      </ion-content>
+    </ng-template>
+  </ion-modal>
+  <app-stamp-sheet #stampSheet (saved)="showSavedDay($event)" />`,
 })
 export class Registro {
   protected readonly store = inject(WorkdayService);
   protected readonly now = signal(new Date());
+  private readonly settings = inject(WorkSettingsService);
+  protected readonly addingStamp = signal(false);
+  protected readonly stampDate = signal('');
+  protected readonly lastPastDate = computed(() => {
+    const yesterday = new Date(this.now());
+    yesterday.setDate(yesterday.getDate() - 1);
+    return dayKey(yesterday);
+  });
+  protected readonly stampDay = computed(() => this.store.days().find(day => day.date === this.stampDate()));
+  protected readonly canAddStamp = computed(() => {
+    const date = this.stampDate();
+    return !!date && date <= this.lastPastDate() && this.stampDay()?.stamps.at(-1)?.kind !== 'finish';
+  });
   protected readonly view = signal<RegisterView>('day');
   protected readonly month = signal(dayKey(new Date()).slice(0, 7));
   protected readonly year = signal(String(new Date().getFullYear()));
@@ -93,9 +132,27 @@ export class Registro {
 
   /** Registra le icone e aggiorna i valori provvisori della giornata in corso. */
   constructor() {
-    addIcons({ checkmarkCircle, closeCircle, removeCircleOutline, chevronForwardOutline, timeOutline });
+    addIcons({ checkmarkCircle, closeCircle, removeCircleOutline, chevronForwardOutline, timeOutline, addOutline, closeOutline });
     const timer = window.setInterval(() => this.now.set(new Date()), 1000);
     inject(DestroyRef).onDestroy(() => window.clearInterval(timer));
+  }
+
+  /** Apre il pannello per il giorno scelto, con l’obiettivo salvato o quello predefinito. */
+  protected async openPastStamp(dialog: IonModal, sheet: StampSheet): Promise<void> {
+    if (!this.canAddStamp()) return;
+    const settings = this.settings.value();
+    const target = settings.defaultSchedule === 'first' ? settings.firstTarget : settings.secondTarget;
+    const date = this.stampDate();
+    const dayTarget = this.stampDay()?.target ?? target;
+    if (await dialog.dismiss()) sheet.open(date, dayTarget);
+  }
+
+  /** Mostra il giorno appena aggiornato anche se appartiene a un altro periodo. */
+  protected showSavedDay(date: string): void {
+    this.view.set('day');
+    this.month.set(date.slice(0, 7));
+    this.expanded.set(date);
+    this.addingStamp.set(false);
   }
 
   /** Cambia vista mantenendo l’anno del periodo attualmente selezionato. */

@@ -132,7 +132,7 @@ export class WorkdayService {
     this.error.set('');
     try {
       const expected = this.days().find(day => day.date === date);
-      if (date > dayKey(new Date()) || (date < dayKey(new Date()) && !expected?.stamps.length)) throw new Error('Giornata non disponibile.');
+      if (date > dayKey(new Date())) throw new Error('Giornata non disponibile.');
       const current = expected ?? { date, target, stamps: [], rules: dayRules(this.settings.value()) };
       const updated = appendStamp(current, kind, time, Date.now());
       await this.save(updated, expected);

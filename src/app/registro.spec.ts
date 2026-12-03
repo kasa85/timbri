@@ -103,3 +103,35 @@ it('mostra i valori in attesa e permette di completare una giornata precedente',
   await sheet['confirm']({ dismiss: async () => true } as never);
   expect(received).toEqual(['finish', new Date('2025-01-02T18:00:00').getTime(), 540, day.date]);
 });
+
+it('apre il pannello per una data passata senza timbrature e mostra il giorno dopo il salvataggio', async () => {
+  const date = '2025-01-02';
+  const days = signal<Workday[]>([]);
+  await TestBed.configureTestingModule({ imports: [Registro], providers: [
+    { provide: WorkdayService, useValue: {
+      days, ready: signal(true), saving: signal(false), error: signal(''),
+      stamp: async (kind: 'entry', time: number, target: number, selectedDate: string) => {
+        days.set([{ date: selectedDate, target, stamps: [{ kind, time }] }]);
+        return true;
+      },
+    } },
+  ] }).compileComponents();
+  const fixture = TestBed.createComponent(Registro);
+  fixture.componentInstance['now'].set(new Date(2025, 0, 3, 10));
+  fixture.detectChanges();
+  const page = fixture.nativeElement as HTMLElement;
+  page.querySelector<HTMLElement>('.register-toolbar [aria-label="Recupera timbratura"]')!.click();
+  fixture.detectChanges();
+  const register = fixture.componentInstance;
+  expect(register['addingStamp']()).toBe(true);
+  expect(register['lastPastDate']()).toBe(date);
+  register['stampDate'].set(date);
+
+  const sheet = fixture.debugElement.query(By.directive(StampSheet)).componentInstance as StampSheet;
+  await register['openPastStamp']({ dismiss: async () => true } as never, sheet);
+  expect(sheet['opened']()).toBe(true);
+  sheet['updateTime'](`${date}T08:30:00`);
+  await sheet['confirm']({ dismiss: async () => true } as never);
+  fixture.detectChanges();
+  expect(page.querySelector('.register-details')?.textContent).toContain('08:30');
+});
