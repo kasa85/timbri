@@ -126,6 +126,7 @@ it('apre il pannello per una data passata senza timbrature e mostra il giorno do
   expect(register['addingStamp']()).toBe(true);
   expect(register['lastPastDate']()).toBe(date);
   register['stampDate'].set(date);
+  register['recoveryTarget'].set('450');
 
   const sheet = fixture.debugElement.query(By.directive(StampSheet)).componentInstance as StampSheet;
   await register['openPastStamp']({ dismiss: async () => true } as never, sheet);
@@ -134,4 +135,7 @@ it('apre il pannello per una data passata senza timbrature e mostra il giorno do
   await sheet['confirm']({ dismiss: async () => true } as never);
   fixture.detectChanges();
   expect(page.querySelector('.register-details')?.textContent).toContain('08:30');
+  expect(days()[0].target).toBe(450);
+  expect(page.querySelector('.register-day-actions')?.textContent).toContain('Modifica');
+  expect(page.querySelector('.register-day-actions')?.textContent).toContain('Elimina');
 });

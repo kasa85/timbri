@@ -172,6 +172,7 @@ function batchArchive(initial: Workday[]) {
           },
           put: (day: Workday) => { pending = [...pending.filter(item => item.date !== day.date), day]; },
           clear: () => { pending = []; },
+          delete: (date: string) => { pending = pending.filter(day => day.date !== date); },
         }),
       };
       if (mode === 'readwrite') setTimeout(() => {
@@ -291,4 +292,28 @@ it('recupera rientro, altra pausa e uscita senza modificare oggi', async () => {
   expect(restored.days().find(day => day.date === previous)).toMatchObject({
     target: 360, stamps: [{ kind: 'entry', time: previousEntry }],
   });
+});
+
+it('corregge e ricalcola una giornata chiusa, poi elimina solo quella giornata', async () => {
+  const date = '2025-01-02';
+  const at = (time: string) => new Date(`${date}T${time}`).getTime();
+  const day: Workday = { date, target: 540, mealVoucher: false, stamps: [
+    { kind: 'entry', time: at('09:00') }, { kind: 'pause', time: at('12:00') },
+    { kind: 'entry', time: at('12:30') }, { kind: 'finish', time: at('15:00') },
+  ] };
+  const other: Workday = { date: '2025-01-03', target: 360, stamps: [] };
+  batchArchive([day, other]);
+  const store = createStore();
+  await vi.waitFor(() => expect(store.ready()).toBe(true));
+  expect(await store.updatePastDay(day, 480, ['09:00', '12:00', '12:30', '12:15'].map(at))).toBe(false);
+  expect(store.days()).toEqual([day, other]);
+  expect(await store.updatePastDay(day, 480, ['08:30', '12:00', '12:30', '18:00'].map(at))).toBe(true);
+  const updated = store.days().find(item => item.date === date)!;
+  expect(updated).toMatchObject({ target: 480, mealVoucher: true });
+  expect(updated.stamps.at(-1)?.time).toBe(at('18:00'));
+  expect(await store.deletePastDay(day)).toBe(false);
+  expect(await store.deletePastDay(updated)).toBe(true);
+  const restored = createStore();
+  await vi.waitFor(() => expect(restored.ready()).toBe(true));
+  expect(restored.days()).toEqual([other]);
 });
